@@ -190,12 +190,8 @@ impl Ctx {
         }
         let indent = if mp.wrap_indent.is_finite() { mp.wrap_indent.clamp(0.0, 1584.0) } else { 0.0 }.min(avail * 0.5);
         let continuation = if mp.wrap_right { avail } else { avail - indent };
-        if st.display && !manual && !fences.is_empty() {
-            let count = atoms.len();
-            self.open_display_fences(a, st, &mut atoms, fences, continuation);
-            if atoms.len() != count {
-                gaps = gaps_between(&atoms, st, em);
-            }
+        if st.display && !manual && self.open_display_fences(a, st, &mut atoms, fences, continuation) {
+            gaps = gaps_between(&atoms, st, em);
         }
         if atoms.len() < 2 {
             let mut b = compose(atoms, st, em);

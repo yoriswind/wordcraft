@@ -137,8 +137,9 @@ impl Ctx {
         out
     }
 
-    /// Expose breaks in an oversized display fence without changing its model or caret paths.
-    pub(super) fn open_display_fences(&mut self, a: &[MNode], st: St, atoms: &mut Vec<Bx>, fences: Vec<DisplayFence>, avail: f32) {
+    /// Expose breaks in oversized display fences and report whether the atom spacing needs to be recomputed.
+    pub(super) fn open_display_fences(&mut self, a: &[MNode], st: St, atoms: &mut Vec<Bx>, fences: Vec<DisplayFence>, avail: f32) -> bool {
+        let count = atoms.len();
         for fence in fences.into_iter().rev() {
             if atoms[fence.atom].w <= avail || self.nodes >= MAX_NODES {
                 continue;
@@ -174,6 +175,7 @@ impl Ctx {
             right.slot(&self.path, fence.offset + 1, right.w);
             atoms.splice(fence.atom..=fence.atom, std::iter::once(left).chain(parts).chain(std::iter::once(right)));
         }
+        atoms.len() != count
     }
 
     pub(super) fn run_atoms(&self, r: &MRun, st: St, u0: usize, path: &[(usize, usize)]) -> Vec<RunPart> {
