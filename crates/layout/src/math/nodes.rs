@@ -9,6 +9,32 @@ pub(super) struct DisplayFence {
     offset: usize,
 }
 
+struct FenceExpansion {
+    atom: usize,
+    left: Bx,
+    inner: Vec<Bx>,
+    right: Bx,
+}
+
+/// Merge expansions collected in descending atom order, consuming each original atom once.
+fn rebuild_fence_atoms(atoms: impl ExactSizeIterator<Item = Bx>, mut expansions: Vec<FenceExpansion>) -> Vec<Bx> {
+    let added = expansions.iter().map(|f| f.inner.len() + 1).sum::<usize>();
+    let mut expanded = Vec::with_capacity(atoms.len() + added);
+    for (i, atom) in atoms.enumerate() {
+        if let Some(fence) = expansions.pop_if(|f| f.atom == i) {
+            expanded.push(fence.left);
+            expanded.extend(fence.inner);
+            expanded.push(fence.right);
+        } else {
+            expanded.push(atom);
+        }
+    }
+    expanded
+}
+
+#[cfg(test)]
+mod fence_tests;
+
 impl Ctx {
     pub(super) fn arg(&mut self, a: &[MNode], st: St, depth: usize) -> Bx {
         let atoms = self.row(a, st, depth, 0);
@@ -139,7 +165,8 @@ impl Ctx {
 
     /// Expose breaks in oversized display fences and report whether the atom spacing needs to be recomputed.
     pub(super) fn open_display_fences(&mut self, a: &[MNode], st: St, atoms: &mut Vec<Bx>, fences: Vec<DisplayFence>, avail: f32) -> bool {
-        let count = atoms.len();
+        let mut expansions = Vec::new();
+        // Measure right to left so the same fences get the remaining node budget.
         for fence in fences.into_iter().rev() {
             if atoms[fence.atom].w <= avail || self.nodes >= MAX_NODES {
                 continue;
@@ -173,9 +200,13 @@ impl Ctx {
             left.slot(&self.path, fence.offset, 0.0);
             let mut right = self.delimiter(*end, a, d, st, *grow, *shp_match).cls(Cls::Close);
             right.slot(&self.path, fence.offset + 1, right.w);
-            atoms.splice(fence.atom..=fence.atom, std::iter::once(left).chain(parts).chain(std::iter::once(right)));
+            expansions.push(FenceExpansion { atom: fence.atom, left, inner: parts, right });
         }
-        atoms.len() != count
+        if expansions.is_empty() {
+            return false;
+        }
+        *atoms = rebuild_fence_atoms(std::mem::take(atoms).into_iter(), expansions);
+        true
     }
 
     pub(super) fn run_atoms(&self, r: &MRun, st: St, u0: usize, path: &[(usize, usize)]) -> Vec<RunPart> {
