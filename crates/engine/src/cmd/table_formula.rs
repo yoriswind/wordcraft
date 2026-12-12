@@ -168,16 +168,37 @@ pub(super) fn merge_field_picture(instr: &str) -> Option<String> {
     }
     let mut words = super::references::field_words(instr).into_iter();
     let (mut switch, _) = words.find(|(word, quoted)| !quoted && word.starts_with("\\#"))?;
-    let picture = if switch.len() > 2 {
-        switch.split_off(2)
+    let (picture, quoted) = if switch.len() > 2 {
+        (switch.split_off(2), false)
     } else {
         let (arg, quoted) = words.next()?;
         if !quoted && arg.starts_with('\\') {
             return None;
         }
-        arg
+        (arg, quoted)
     };
-    bounded_picture(&picture)
+    bounded_picture(if quoted { &picture } else { before_merge_format_switch(&picture) })
+}
+
+/// A joined general formatting switch ends an unquoted picture. Picture literals in
+/// single quotes and doubled backslashes keep their original text.
+fn before_merge_format_switch(picture: &str) -> &str {
+    let mut chars = picture.char_indices().peekable();
+    let mut quoted = false;
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\'' => quoted = !quoted,
+            '\\' => match chars.peek().map(|&(_, next)| next) {
+                Some('\\') => {
+                    chars.next();
+                }
+                Some('*') if !quoted => return &picture[..at],
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    picture
 }
 
 fn bounded_picture(picture: &str) -> Option<String> {
