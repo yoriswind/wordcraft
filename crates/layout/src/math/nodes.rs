@@ -3,6 +3,12 @@ use super::glyphs::TextAtom;
 use super::state::{MAX_NODES, class_of};
 use super::{C, Ctx, FaceRef, FontDb, LimLoc, MAX_DEPTH, MItem, MNode, MRun, MScr, MSty, Rgb, ScriptKind, is_integral, math_alnum};
 
+pub(super) struct DisplayFence {
+    atom: usize,
+    node: usize,
+    offset: usize,
+}
+
 impl Ctx {
     pub(super) fn arg(&mut self, a: &[MNode], st: St, depth: usize) -> Bx {
         let atoms = self.row(a, st, depth, 0);
@@ -55,6 +61,17 @@ impl Ctx {
     /// The atoms of a row with their alignment segment (`&` starts a new segment). `u0`: the
     /// unit offset of the row's first node (for caret slots).
     pub(super) fn row(&mut self, a: &[MNode], st: St, depth: usize, u0: usize) -> Vec<(Bx, usize)> {
+        self.row_with_fences(a, st, depth, u0, None)
+    }
+
+    pub(super) fn row_with_fences(
+        &mut self,
+        a: &[MNode],
+        st: St,
+        depth: usize,
+        u0: usize,
+        mut fences: Option<&mut Vec<DisplayFence>>,
+    ) -> Vec<(Bx, usize)> {
         let mut out = Vec::new();
         if depth > MAX_DEPTH {
             return out;
@@ -107,12 +124,56 @@ impl Ctx {
                     let w = b.w;
                     b.slot(&path, u, 0.0);
                     b.slot(&path, u + 1, w);
+                    if let Some(fences) = fences.as_deref_mut()
+                        && matches!(n, MNode::Delim { elems, .. } if elems.len() == 1)
+                    {
+                        fences.push(DisplayFence { atom: out.len(), node: i, offset: u });
+                    }
                     out.push((b, seg));
                     u += 1;
                 }
             }
         }
         out
+    }
+
+    /// Expose breaks in an oversized display fence without changing its model or caret paths.
+    pub(super) fn open_display_fences(&mut self, a: &[MNode], st: St, atoms: &mut Vec<Bx>, fences: Vec<DisplayFence>, avail: f32) {
+        for fence in fences.into_iter().rev() {
+            if atoms[fence.atom].w <= avail || self.nodes >= MAX_NODES {
+                continue;
+            }
+            let MNode::Delim { beg: Some(beg), end: Some(end), grow, shp_match, elems, .. } = &a[fence.node] else { continue };
+            let [inner] = elems.as_slice() else { continue };
+            if inner.len() > MAX_NODES.saturating_sub(self.nodes)
+                || !inner.iter().all(|n| matches!(n, MNode::Run(run) if !run.nor && !run.lit && run.brk.is_none() && !run.text.contains('&')))
+            {
+                continue;
+            }
+            self.path.push((fence.node, 0));
+            let mut parts: Vec<Bx> = self.row(inner, st, 1, 0).into_iter().map(|(b, _)| b).collect();
+            let has_break = parts
+                .iter()
+                .zip(super::bx::classes(&parts))
+                .any(|(b, (first, last))| b.glyph.is_some() && !b.transparent && first == last && matches!(first, Cls::Bin | Cls::Rel));
+            if has_break && let Some(slot) = atoms[fence.atom].slots.iter().find(|s| s.path == self.path) {
+                for s in parts.iter_mut().flat_map(|b| &mut b.slots) {
+                    s.a = slot.a;
+                    s.d = slot.d;
+                }
+            }
+            self.path.pop();
+            if !has_break {
+                continue;
+            }
+            let a = parts.iter().map(|b| b.a).fold(0.0f32, f32::max);
+            let d = parts.iter().map(|b| b.d).fold(0.0f32, f32::max);
+            let mut left = self.delimiter(*beg, a, d, st, *grow, *shp_match).cls(Cls::Open);
+            left.slot(&self.path, fence.offset, 0.0);
+            let mut right = self.delimiter(*end, a, d, st, *grow, *shp_match).cls(Cls::Close);
+            right.slot(&self.path, fence.offset + 1, right.w);
+            atoms.splice(fence.atom..=fence.atom, std::iter::once(left).chain(parts).chain(std::iter::once(right)));
+        }
     }
 
     pub(super) fn run_atoms(&self, r: &MRun, st: St, u0: usize, path: &[(usize, usize)]) -> Vec<RunPart> {
