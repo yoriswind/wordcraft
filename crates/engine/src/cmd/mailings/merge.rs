@@ -145,7 +145,16 @@ fn keyword(instr: &str) -> String {
 fn act(s: &Session, instr: &str, row: usize) -> Option<Act> {
     let t = instr.trim();
     if let Some(n) = mergefield_name(t) {
-        return Some(Act::Text(wordcraft_layout::fields::apply_case_switch(t, value(s, row, &n))));
+        let raw = value(s, row, &n);
+        let text = if let Some(picture) = crate::cmd::table_formula::picture_of(t)
+            && let Ok(number) = raw.trim().parse::<f64>()
+            && number.is_finite()
+        {
+            crate::cmd::table_formula::format_picture(number, &picture)
+        } else {
+            raw
+        };
+        return Some(Act::Text(wordcraft_layout::fields::apply_case_switch(t, text)));
     }
     Some(match keyword(t).as_str() {
         "ADDRESSBLOCK" => Act::Text(address_block(s, row)),

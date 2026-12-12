@@ -218,6 +218,29 @@ fn merge_fields_apply_their_capitalization_switch() {
 }
 
 #[test]
+fn preview_and_finish_apply_numeric_pictures_to_numeric_merge_fields() {
+    let mut s = Session::new(Document::new());
+    s.run("mailings.recipients", &json!({"csv": "Cost,Precise,Label,Empty\n12.346,12.3467,Item-7,\n"})).unwrap();
+    for instr in [
+        "MERGEFIELD Cost",
+        r#"MERGEFIELD Cost \# "0.00""#,
+        r"MERGEFIELD Precise \#.###",
+        r#"MERGEFIELD Cost \# "0.00 'net'" \* Upper"#,
+        r"MERGEFIELD Cost \# \* MERGEFORMAT",
+        r#"MERGEFIELD Label \# "0.00""#,
+        r#"MERGEFIELD Empty \# "0.00""#,
+    ] {
+        s.run("insert.field", &json!({"instr": instr, "result": "stale"})).unwrap();
+        s.run("text.insert", &json!({"text": "|"})).unwrap();
+    }
+    let expected = "12.346|12.35|12.347|12.35 NET|12.346|Item-7||";
+    s.run("mailings.preview", &json!({"value": true})).unwrap();
+    assert_eq!(s.doc.plain_text(StoryRef::Body), expected);
+    s.run("mailings.finish", &json!({})).unwrap();
+    assert_eq!(s.doc.plain_text(StoryRef::Body), expected);
+}
+
+#[test]
 fn merge_fields_match_spaces_and_underscores_in_recipient_headers() {
     let mut s = Session::new(Document::new());
     s.run("mailings.recipients", &json!({"csv": "First Name,last_name\nAda,Lovelace"})).unwrap();

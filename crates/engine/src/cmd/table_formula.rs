@@ -151,13 +151,21 @@ pub fn split_switch(instr: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The picture of the `\#` switch in a field's switch text: a quoted one (`"#,##0.00"`) or a
-/// single word.
-fn picture_of(switch: &str) -> Option<String> {
-    let rest = switch[switch.find("\\#")? + 2..].trim_start();
-    let picture = match rest.strip_prefix('"') {
-        Some(quoted) => quoted.split('"').next().unwrap_or_default(),
-        None => rest.split_whitespace().next().unwrap_or_default(),
+/// The numeric picture following an unquoted `\#` switch. A bare picture may also touch the switch.
+pub(super) fn picture_of(instr: &str) -> Option<String> {
+    if !instr.contains("\\#") {
+        return None;
+    }
+    let mut words = super::references::field_words(instr).into_iter();
+    let (mut switch, _) = words.find(|(word, quoted)| !quoted && word.starts_with("\\#"))?;
+    let picture = if switch.len() > 2 {
+        switch.split_off(2)
+    } else {
+        let (arg, quoted) = words.next()?;
+        if !quoted && arg.starts_with('\\') {
+            return None;
+        }
+        arg
     };
     let picture: String = picture.chars().take(MAX_PICTURE).collect();
     (!picture.is_empty()).then_some(picture)
@@ -1214,7 +1222,10 @@ mod tests {
         assert_eq!(shown("=A1 \\# \"#,##0.00\""), "1,234.50");
         assert_eq!(shown("=A1"), "1234.50");
         assert_eq!(shown("=A1 \\# 0"), "1235", "a bare picture word");
+        assert_eq!(shown(r"=A1 \#0.0"), "1234.5", "a bare picture attached to its switch");
+        assert_eq!(shown(r#"=A1 \#"0.0""#), "1234.5", "a quoted picture attached to its switch");
         assert_eq!(shown("=A1 \\# \"\""), "1234.50", "an empty picture is none");
+        assert_eq!(picture_of(r#"\* "literal \# 0.00""#), None, "a quoted switch is text");
     }
 
     #[test]
