@@ -227,13 +227,14 @@ fn preview_and_finish_apply_numeric_pictures_to_numeric_merge_fields() {
         r"MERGEFIELD Precise \#.###",
         r#"MERGEFIELD Cost \# "0.00 'net'" \* Upper"#,
         r"MERGEFIELD Cost \# \* MERGEFORMAT",
+        r#"MERGEFIELD Cost \* "literal \# 0.00""#,
         r#"MERGEFIELD Label \# "0.00""#,
         r#"MERGEFIELD Empty \# "0.00""#,
     ] {
         s.run("insert.field", &json!({"instr": instr, "result": "stale"})).unwrap();
         s.run("text.insert", &json!({"text": "|"})).unwrap();
     }
-    let expected = "12.346|12.35|12.347|12.35 NET|12.346|Item-7||";
+    let expected = "12.346|12.35|12.347|12.35 NET|12.346|12.346|Item-7||";
     s.run("mailings.preview", &json!({"value": true})).unwrap();
     assert_eq!(s.doc.plain_text(StoryRef::Body), expected);
     s.run("mailings.finish", &json!({})).unwrap();

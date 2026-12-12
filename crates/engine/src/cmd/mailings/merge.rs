@@ -146,7 +146,7 @@ fn act(s: &Session, instr: &str, row: usize) -> Option<Act> {
     let t = instr.trim();
     if let Some(n) = mergefield_name(t) {
         let raw = value(s, row, &n);
-        let text = if let Some(picture) = crate::cmd::table_formula::picture_of(t)
+        let text = if let Some(picture) = crate::cmd::table_formula::merge_field_picture(t)
             && let Ok(number) = raw.trim().parse::<f64>()
             && number.is_finite()
         {

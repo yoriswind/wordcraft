@@ -151,8 +151,18 @@ pub fn split_switch(instr: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The numeric picture following an unquoted `\#` switch. A bare picture may also touch the switch.
-pub(super) fn picture_of(instr: &str) -> Option<String> {
+/// A table formula's picture is literal text, including backslashes inside quotes.
+fn picture_of(switch: &str) -> Option<String> {
+    let rest = switch[switch.find("\\#")? + 2..].trim_start();
+    let picture = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+        None => rest.split_whitespace().next().unwrap_or_default(),
+    };
+    bounded_picture(picture)
+}
+
+/// A merge field's picture follows an unquoted `\#` switch, with or without a space.
+pub(super) fn merge_field_picture(instr: &str) -> Option<String> {
     if !instr.contains("\\#") {
         return None;
     }
@@ -167,6 +177,10 @@ pub(super) fn picture_of(instr: &str) -> Option<String> {
         }
         arg
     };
+    bounded_picture(&picture)
+}
+
+fn bounded_picture(picture: &str) -> Option<String> {
     let picture: String = picture.chars().take(MAX_PICTURE).collect();
     (!picture.is_empty()).then_some(picture)
 }
@@ -1225,7 +1239,6 @@ mod tests {
         assert_eq!(shown(r"=A1 \#0.0"), "1234.5", "a bare picture attached to its switch");
         assert_eq!(shown(r#"=A1 \#"0.0""#), "1234.5", "a quoted picture attached to its switch");
         assert_eq!(shown("=A1 \\# \"\""), "1234.50", "an empty picture is none");
-        assert_eq!(picture_of(r#"\* "literal \# 0.00""#), None, "a quoted switch is text");
     }
 
     #[test]
